@@ -1008,9 +1008,59 @@
   // IFRAME CONTENT EXTRACTION
   // ==========================================================================
 
-  // Same-origin frames (including srcdoc) are read through the DOM.
+  // Same-origin frames are read through the DOM.
+  // Sandboxed/opaque srcdoc frames are parsed safely via DOMParser.
   // Cross-origin frames stay behind the browser's origin checks: we keep a
   // link/warning instead of asking another window to echo its HTML.
+
+  function stripDangerousElementsAndHandlers(root) {
+    const unwanted = root.querySelectorAll('script, style, noscript');
+    for (let i = unwanted.length - 1; i >= 0; i--) {
+      if (unwanted[i].parentNode) {
+        unwanted[i].parentNode.removeChild(unwanted[i]);
+      }
+    }
+    const allElements = root.querySelectorAll('*');
+    for (let i = 0; i < allElements.length; i++) {
+      const el = allElements[i];
+      if (!el.attributes) continue;
+      for (let j = el.attributes.length - 1; j >= 0; j--) {
+        const attrName = el.attributes[j].name;
+        if (/^on/i.test(attrName)) {
+          el.removeAttribute(attrName);
+        }
+      }
+    }
+  }
+
+  function extractSrcdocHtml(srcdocHtml, label, index) {
+    const parser = new DOMParser();
+    const parsedDoc = parser.parseFromString(srcdocHtml || '', 'text/html');
+    const body = parsedDoc.body || parsedDoc.documentElement;
+    if (!body) {
+      return { skipped: true, contentLength: 0 };
+    }
+    stripDangerousElementsAndHandlers(body);
+    // Remove any nested raw iframe tags inside standalone srcdoc parsing
+    const nested = body.querySelectorAll('iframe');
+    for (let i = nested.length - 1; i >= 0; i--) {
+      if (nested[i].parentNode) {
+        nested[i].parentNode.removeChild(nested[i]);
+      }
+    }
+    const iframeText = body.textContent || '';
+    if (iframeText.trim().length <= MIN_CONTENT_LENGTH) {
+      return { skipped: true, contentLength: iframeText.length };
+    }
+    const wrapper = document.createElement('div');
+    wrapper.className = 'llmfeeder-iframe-content';
+    wrapper.setAttribute('data-iframe-src', label || 'srcdoc');
+    wrapper.setAttribute('data-iframe-index', String(index));
+    while (body.firstChild) {
+      wrapper.appendChild(document.adoptNode(body.firstChild));
+    }
+    return { wrapper, contentLength: iframeText.length };
+  }
 
   function isHttpOrHttpsUrl(src) {
     if (!src || typeof src !== 'string') {
@@ -1068,7 +1118,22 @@
   }
 
   function isHiddenEmptyIframe(iframe) {
-    return !iframe.offsetParent && !iframe.src && !iframe.srcdoc;
+    const hasSrcdoc = !!iframe.getAttribute('srcdoc');
+    const hasSrc = !!(iframe.src && iframe.src !== 'about:blank' && iframe.src !== 'javascript:void(0)');
+    if (!hasSrcdoc && !hasSrc && !iframe.offsetParent) {
+      return true;
+    }
+    try {
+      const style = window.getComputedStyle(iframe);
+      if (style && (style.display === 'none' || style.visibility === 'hidden') && !hasSrcdoc) {
+        return true;
+      }
+      const rect = iframe.getBoundingClientRect();
+      if (rect && rect.width === 0 && rect.height === 0 && !hasSrcdoc) {
+        return true;
+      }
+    } catch (e) {}
+    return false;
   }
 
   function isRemoteIframeSrc(iframe) {
@@ -1110,7 +1175,8 @@
 
     for (let i = 0; i < iframes.length; i++) {
       const iframe = iframes[i];
-      const iframeSrc = iframe.src || iframe.srcdoc || 'about:blank';
+      const rawSrcdoc = iframe.getAttribute('srcdoc');
+      const iframeSrc = iframe.src || (rawSrcdoc ? 'srcdoc' : 'about:blank');
 
       if (isHiddenEmptyIframe(iframe)) {
         continue;
@@ -1133,9 +1199,30 @@
           }
         } catch (e) {
           DebugLog.error('Same-origin iframe extraction failed', e);
-          if (iframe.src) {
+          if (rawSrcdoc) {
+            const fallbackRes = extractSrcdocHtml(rawSrcdoc, iframe.title || 'srcdoc', i);
+            if (fallbackRes.wrapper) {
+              extractedContents.push(fallbackRes.wrapper);
+              DebugLog.log('Extracted srcdoc iframe via DOMParser fallback', {
+                contentLength: fallbackRes.contentLength
+              });
+            }
+          } else if (iframe.src) {
             crossOriginIframes.push(iframeFallbackInfo(iframe, iframeSrc));
           }
+        }
+      } else if (rawSrcdoc) {
+        // Sandboxed / opaque srcdoc iframe where contentWindow.document is blocked
+        const fallbackRes = extractSrcdocHtml(rawSrcdoc, iframe.title || 'srcdoc', i);
+        if (fallbackRes.wrapper) {
+          extractedContents.push(fallbackRes.wrapper);
+          DebugLog.log('Extracted sandboxed srcdoc iframe via DOMParser', {
+            contentLength: fallbackRes.contentLength
+          });
+        } else {
+          DebugLog.log('srcdoc iframe skipped (not enough content)', {
+            contentLength: fallbackRes.contentLength
+          });
         }
       } else if (isRemoteIframeSrc(iframe)) {
         crossOriginIframes.push(iframeFallbackInfo(iframe, iframeSrc));
