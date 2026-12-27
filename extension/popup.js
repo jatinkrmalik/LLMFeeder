@@ -335,13 +335,15 @@ function updateShortcutDisplay() {
     downloadZipShortcut.textContent = `${modifier}Z`;
   }
 
-  // Detect browser - check for Firefox-specific APIs
-  // browser-polyfill defines 'browser' in Chrome too, so we need a different check
-  const isFirefox = navigator.userAgent.toLowerCase().includes("firefox");
+  const browserName = detectBrowser();
+  const isFirefox = browserName === "firefox";
 
   // Update shortcut customization link
   const shortcutLink = document.getElementById("shortcutLink");
-  if (shortcutLink) {
+  if (shortcutLink && browserName === "safari") {
+    // Safari has no shortcuts page that an extension can open
+    shortcutLink.replaceWith("Safari Settings → Extensions (Safari 26+)");
+  } else if (shortcutLink) {
     const shortcutPage = isFirefox ? "about:addons" : "chrome://extensions/shortcuts";
     shortcutLink.textContent = shortcutPage;
 
@@ -500,12 +502,15 @@ function updateDebugModeVisibility() {
 }
 
 // Detect browser type
+// browser-polyfill defines 'browser' in Chrome too, so check the URL and user agent
 function detectBrowser() {
+  if (location.protocol === "safari-web-extension:") return "safari";
   return navigator.userAgent.toLowerCase().includes("firefox") ? "firefox" : "chrome";
 }
 
-// Get appropriate store URL based on browser
+// Get appropriate store URL based on browser (null if there is no listing)
 function getStoreUrl() {
+  if (detectBrowser() === "safari") return null;
   return detectBrowser() === "firefox" ? FIREFOX_ADDONS_URL : CHROME_WEBSTORE_URL;
 }
 
@@ -535,7 +540,7 @@ async function trackConversion() {
 
 // Show review banner
 function showReviewBanner(isSnoozed = false) {
-  if (reviewBanner) {
+  if (reviewBanner && getStoreUrl()) {
     reviewBanner.classList.remove("hidden");
     // First appearance: show "Leave a Review" and "Maybe Later" only
     // Second appearance (after snooze): show "Leave a Review" and "No Thanks" only
@@ -614,6 +619,11 @@ async function initReviewBanner() {
 
 // Initialize settings rating CTA visibility
 async function initSettingsRatingCta() {
+  if (!getStoreUrl()) {
+    if (ratingCta) ratingCta.style.display = 'none';
+    return;
+  }
+
   try {
     // Check if we should reset the CTA (60 days passed and hasn't rated)
     const shouldReset = await shouldResetSettingsRatingCta();
