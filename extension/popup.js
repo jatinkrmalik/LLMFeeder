@@ -829,7 +829,7 @@ async function downloadMergedFile() {
   await processMultiTabAction(async (results) => {
     const merged = MultiTabUtils.mergeMarkdownResults(results);
     const filename = `llmfeeder-merged-${MultiTabUtils.getDateString()}`;
-    downloadMarkdownFile(filename, merged);
+    await downloadMarkdownFile(filename, merged);
     return { suffix: " downloaded" };
   });
 }
@@ -839,7 +839,7 @@ async function downloadZipArchive() {
   await processMultiTabAction(async (results) => {
     statusIndicator.textContent = "Creating ZIP archive...";
     const { blob, filename } = await MultiTabUtils.createZipArchive(results);
-    downloadFile(filename, blob, 'application/zip');
+    await downloadFile(filename, blob, 'application/zip');
     return { prefix: "ZIP with ", suffix: " downloaded" };
   });
 }
@@ -1004,7 +1004,7 @@ async function downloadMarkdown() {
 
     // Download the file
     const filename = await generateFileNameFromPageTitle();
-    downloadMarkdownFile(filename, response.markdown);
+    await downloadMarkdownFile(filename, response.markdown);
 
     // Update UI
     statusIndicator.textContent = "Downloaded!";
@@ -1271,8 +1271,34 @@ async function generateFileNameFromPageTitle() {
   }
 }
 
+// Safari ignores the download attribute in extension popups and opens the blob
+// URL in a new tab (https://webkit.org/b/226440), so let the page save the file.
+async function downloadFileFromPage(filename, blob) {
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("Failed to read the file"));
+    reader.readAsDataURL(blob);
+  });
+  const tabs = await browserAPI.tabs.query({ active: true, currentWindow: true });
+  const response = await browserAPI.tabs.sendMessage(tabs[0].id, {
+    action: "downloadFile",
+    dataUrl,
+    filename,
+  });
+  if (!response || !response.success) {
+    throw new Error((response && response.error) || "Could not download the file");
+  }
+}
+
 // Generic file download function
-function downloadFile(filename, content, mimeType = "text/markdown") {
+async function downloadFile(filename, content, mimeType = "text/markdown") {
+  if (detectBrowser() === "safari") {
+    const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
+    await downloadFileFromPage(filename, blob);
+    return;
+  }
+
   let a = null;
   let url = null;
 
@@ -1301,5 +1327,5 @@ function downloadFile(filename, content, mimeType = "text/markdown") {
 
 // Helper for markdown file downloads
 function downloadMarkdownFile(filename, content) {
-  downloadFile(`${filename}.md`, content, "text/markdown");
+  return downloadFile(`${filename}.md`, content, "text/markdown");
 }
