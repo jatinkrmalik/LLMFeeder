@@ -12,7 +12,7 @@ default:
 DIST_DIR = dist
 BUILD_SCRIPT = ./scripts/build.sh
 
-all: chrome firefox source
+all: chrome firefox safari source
 
 full-build:
 	@$(BUILD_SCRIPT)
@@ -22,6 +22,9 @@ chrome:
 
 firefox:
 	@$(BUILD_SCRIPT) firefox
+
+safari:
+	@$(BUILD_SCRIPT) safari
 
 source:
 	@$(BUILD_SCRIPT) source
@@ -49,9 +52,10 @@ clean:
 
 help:
 	@echo "Build Targets:"
-	@echo "  all               - Build all packages (chrome, firefox, source)"
+	@echo "  all               - Build all packages (chrome, firefox, safari, source)"
 	@echo "  chrome            - Build Chrome package"
 	@echo "  firefox           - Build Firefox package"
+	@echo "  safari            - Build Safari package (experimental)"
 	@echo "  source            - Build source package"
 	@echo "  full-build        - Build all packages (same as ./scripts/build.sh)"
 	@echo ""
@@ -70,4 +74,4 @@ help:
 	@echo "  make versioned-full version=1.0.0"
 	@echo "  make firefox"
 
-.PHONY: default all chrome firefox source full-build versioned-full versioned-chrome versioned-firefox versioned-source check-version clean help
+.PHONY: default all chrome firefox safari source full-build versioned-full versioned-chrome versioned-firefox versioned-source check-version clean help

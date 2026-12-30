@@ -169,6 +169,19 @@ This architecture ensures that your content remains exclusively on your device t
 7. Select the `manifest.json` file inside the `extension` directory from the unzipped package
 8. The extension will appear in your Firefox extensions list
 
+#### For Safari on macOS (experimental)
+
+There is no App Store version. You can load the extension temporarily in Safari 18 or later:
+
+1. Clone this repository and run `./scripts/build.sh safari` (or `make safari`)
+2. Unzip the generated `LLMFeeder-Safari-*.zip` file from the `dist` directory
+3. In Safari, open Settings → Advanced and enable "Show features for web developers"
+4. In Settings → Developer, click "Add Temporary Extension..." and select the unzipped folder
+5. Enable LLMFeeder in Settings → Extensions
+6. Open a page, click the LLMFeeder icon and allow access to the website, then reload the page
+
+Safari removes temporary extensions when it quits or after 24 hours.
+
 ### Usage
 
 1. Navigate to any web page you want to convert to Markdown
@@ -192,6 +205,7 @@ Users can customize keyboard shortcuts by following these steps:
 
 - **Chrome**: Go to `chrome://extensions/shortcuts` in your browser
 - **Firefox**: Go to `about:addons` → Extensions → ⚙️ (Gear icon) → Manage Extension Shortcuts
+- **Safari 26 or later**: Go to Safari Settings → Extensions
 
 ### Settings
 
@@ -286,6 +300,7 @@ LLMFeeder is designed to work on all modern browsers with complete feature parit
 
 - **Chrome/Chromium-based browsers**: Fully supported (v80+)
 - **Firefox**: Fully supported (v109+)
+- **Safari on macOS**: Experimental, temporary installation only (v18+)
 
 ## Tech Stack
 
@@ -312,9 +327,10 @@ To build the extension packages for distribution:
    ./scripts/build.sh
    ```
 
-This will create three packages in the `dist/` directory:
+This will create four packages in the `dist/` directory:
 - `LLMFeeder-Chrome-v1.0.1.zip` - Chrome-compatible package
 - `LLMFeeder-Firefox-v1.0.1.zip` - Firefox-compatible package
+- `LLMFeeder-Safari-v1.0.1.zip` - Safari-compatible package (experimental)
 - `LLMFeeder-Source-v1.0.1.zip` - Source code package
 
 You can also build specific packages:
@@ -324,6 +340,9 @@ You can also build specific packages:
 
 # Build only Firefox package
 ./scripts/build.sh firefox
+
+# Build only Safari package
+./scripts/build.sh safari
 
 # Build only source package
 ./scripts/build.sh source
@@ -338,9 +357,10 @@ To build the extension packages for distribution:
 
 - Common Targets
 ```bash
-make all           # Build all (chrome, firefox, source)
+make all           # Build all (chrome, firefox, safari, source)
 make chrome        # Build Chrome only
 make firefox       # Build Firefox only
+make safari        # Build Safari only
 make source        # Build source zip only
 make full-build    # Full build via ./scripts/build.sh
 ```

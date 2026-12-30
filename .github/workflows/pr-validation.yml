@@ -29,6 +29,9 @@ jobs:
     - name: Build Firefox package
       run: ./scripts/build.sh firefox
 
+    - name: Build Safari package
+      run: ./scripts/build.sh safari
+
     - name: Build Source package
       run: ./scripts/build.sh source
 
@@ -42,6 +45,10 @@ jobs:
         fi
         if [ ! -f "dist/LLMFeeder-Firefox-v${VERSION}.zip" ]; then
           echo "::error::Firefox build artifact not found"
+          exit 1
+        fi
+        if [ ! -f "dist/LLMFeeder-Safari-v${VERSION}.zip" ]; then
+          echo "::error::Safari build artifact not found"
           exit 1
         fi
         if [ ! -f "dist/LLMFeeder-Source-v${VERSION}.zip" ]; then
@@ -67,6 +74,15 @@ jobs:
         unzip -q -o "dist/LLMFeeder-Firefox-v${VERSION}.zip" manifest.json -d /tmp/firefox-extract
         jq empty /tmp/firefox-extract/manifest.json
         echo "Firefox manifest.json is valid JSON"
+
+    - name: Validate Safari manifest
+      run: |
+        echo "Validating Safari manifest.json..."
+        VERSION=$(jq -r '.version' extension/manifest.json)
+        mkdir -p /tmp/safari-extract
+        unzip -q -o "dist/LLMFeeder-Safari-v${VERSION}.zip" manifest.json -d /tmp/safari-extract
+        jq empty /tmp/safari-extract/manifest.json
+        echo "Safari manifest.json is valid JSON"
 
     - name: List build artifacts
       run: |

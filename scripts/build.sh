@@ -3,8 +3,8 @@
 set -euo pipefail
 
 # LLMFeeder Build Script
-# Consolidated build script for generating Chrome, Firefox, and source packages
-# Usage: ./scripts/build.sh [chrome|firefox|source|all]
+# Consolidated build script for generating Chrome, Firefox, Safari, and source packages
+# Usage: ./scripts/build.sh [chrome|firefox|safari|source|all]
 
 # Default values
 VERSION="2.2.1"
@@ -18,16 +18,17 @@ EXT_DIR="$ROOT_DIR/extension"
 # Process command line arguments
 if [ $# -gt 0 ]; then
   case "$1" in
-    "chrome"|"firefox"|"source")
+    "chrome"|"firefox"|"safari"|"source")
       TARGET="$1"
       ;;
     "all")
       TARGET="all"
       ;;
     "--help"|"-h")
-      echo "Usage: $0 [chrome|firefox|source|all]"
+      echo "Usage: $0 [chrome|firefox|safari|source|all]"
       echo "  chrome  - Build Chrome package only"
       echo "  firefox - Build Firefox package only"
+      echo "  safari  - Build Safari package only (experimental)"
       echo "  source  - Build source package only"
       echo "  all     - Build all packages (default)"
       echo ""
@@ -178,6 +179,39 @@ build_firefox() {
   return 0
 }
 
+# Function to build Safari package (experimental, for "Add Temporary Extension...")
+build_safari() {
+  echo "Building Safari package..."
+  
+  # Remove any existing Safari output files
+  rm -f "$DIST_DIR/LLMFeeder-Safari-v$VERSION.zip" 2>/dev/null
+  
+  # Create a clean temporary directory
+  SAFARI_DIR="$TEMP_DIR/safari"
+  rm -rf "$SAFARI_DIR" 2>/dev/null
+  mkdir -p "$SAFARI_DIR"
+  
+  # Copy extension files to temp directory
+  echo "Copying files for Safari package..."
+  cp -R "$EXT_DIR/." "$SAFARI_DIR/"
+  
+  # Create Safari-specific manifest
+  echo "Using jq to create Safari manifest..."
+  # Safari 18 added the "tab" context and icons for context menus.
+  # "menus" is only an alias of "contextMenus" there.
+  jq '
+    .browser_specific_settings = { "safari": { "strict_min_version": "18.0" } } |
+    .permissions = (.permissions - ["menus"])
+    ' "$EXT_DIR/manifest.json" > "$SAFARI_DIR/manifest.json"
+  
+  # Create the ZIP file
+  echo "Creating Safari ZIP file..."
+  (cd "$SAFARI_DIR" && zip -r "$DIST_DIR/LLMFeeder-Safari-v$VERSION.zip" * -q)
+  
+  echo "Safari package created: $DIST_DIR/LLMFeeder-Safari-v$VERSION.zip"
+  return 0
+}
+
 # Function to build source package
 build_source() {
   echo "Building source package..."
@@ -225,6 +259,9 @@ case "$TARGET" in
   "firefox")
     build_firefox
     ;;
+  "safari")
+    build_safari
+    ;;
   "source")
     build_source
     ;;
@@ -232,6 +269,8 @@ case "$TARGET" in
     build_chrome
     echo ""
     build_firefox
+    echo ""
+    build_safari
     echo ""
     build_source
     ;;

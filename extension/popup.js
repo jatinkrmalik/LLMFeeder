@@ -335,13 +335,15 @@ function updateShortcutDisplay() {
     downloadZipShortcut.textContent = `${modifier}Z`;
   }
 
-  // Detect browser - check for Firefox-specific APIs
-  // browser-polyfill defines 'browser' in Chrome too, so we need a different check
-  const isFirefox = navigator.userAgent.toLowerCase().includes("firefox");
+  const browserName = detectBrowser();
+  const isFirefox = browserName === "firefox";
 
   // Update shortcut customization link
   const shortcutLink = document.getElementById("shortcutLink");
-  if (shortcutLink) {
+  if (shortcutLink && browserName === "safari") {
+    // Safari has no shortcuts page that an extension can open
+    shortcutLink.replaceWith("Safari Settings → Extensions (Safari 26+)");
+  } else if (shortcutLink) {
     const shortcutPage = isFirefox ? "about:addons" : "chrome://extensions/shortcuts";
     shortcutLink.textContent = shortcutPage;
 
@@ -500,12 +502,15 @@ function updateDebugModeVisibility() {
 }
 
 // Detect browser type
+// browser-polyfill defines 'browser' in Chrome too, so check the URL and user agent
 function detectBrowser() {
+  if (location.protocol === "safari-web-extension:") return "safari";
   return navigator.userAgent.toLowerCase().includes("firefox") ? "firefox" : "chrome";
 }
 
-// Get appropriate store URL based on browser
+// Get appropriate store URL based on browser (null if there is no listing)
 function getStoreUrl() {
+  if (detectBrowser() === "safari") return null;
   return detectBrowser() === "firefox" ? FIREFOX_ADDONS_URL : CHROME_WEBSTORE_URL;
 }
 
@@ -535,7 +540,7 @@ async function trackConversion() {
 
 // Show review banner
 function showReviewBanner(isSnoozed = false) {
-  if (reviewBanner) {
+  if (reviewBanner && getStoreUrl()) {
     reviewBanner.classList.remove("hidden");
     // First appearance: show "Leave a Review" and "Maybe Later" only
     // Second appearance (after snooze): show "Leave a Review" and "No Thanks" only
@@ -614,6 +619,11 @@ async function initReviewBanner() {
 
 // Initialize settings rating CTA visibility
 async function initSettingsRatingCta() {
+  if (!getStoreUrl()) {
+    if (ratingCta) ratingCta.style.display = 'none';
+    return;
+  }
+
   try {
     // Check if we should reset the CTA (60 days passed and hasn't rated)
     const shouldReset = await shouldResetSettingsRatingCta();
@@ -819,7 +829,7 @@ async function downloadMergedFile() {
   await processMultiTabAction(async (results) => {
     const merged = MultiTabUtils.mergeMarkdownResults(results);
     const filename = `llmfeeder-merged-${MultiTabUtils.getDateString()}`;
-    downloadMarkdownFile(filename, merged);
+    await downloadMarkdownFile(filename, merged);
     return { suffix: " downloaded" };
   });
 }
@@ -829,7 +839,7 @@ async function downloadZipArchive() {
   await processMultiTabAction(async (results) => {
     statusIndicator.textContent = "Creating ZIP archive...";
     const { blob, filename } = await MultiTabUtils.createZipArchive(results);
-    downloadFile(filename, blob, 'application/zip');
+    await downloadFile(filename, blob, 'application/zip');
     return { prefix: "ZIP with ", suffix: " downloaded" };
   });
 }
@@ -994,7 +1004,7 @@ async function downloadMarkdown() {
 
     // Download the file
     const filename = await generateFileNameFromPageTitle();
-    downloadMarkdownFile(filename, response.markdown);
+    await downloadMarkdownFile(filename, response.markdown);
 
     // Update UI
     statusIndicator.textContent = "Downloaded!";
@@ -1261,8 +1271,34 @@ async function generateFileNameFromPageTitle() {
   }
 }
 
+// Safari ignores the download attribute in extension popups and opens the blob
+// URL in a new tab (https://webkit.org/b/226440), so let the page save the file.
+async function downloadFileFromPage(filename, blob) {
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("Failed to read the file"));
+    reader.readAsDataURL(blob);
+  });
+  const tabs = await browserAPI.tabs.query({ active: true, currentWindow: true });
+  const response = await browserAPI.tabs.sendMessage(tabs[0].id, {
+    action: "downloadFile",
+    dataUrl,
+    filename,
+  });
+  if (!response || !response.success) {
+    throw new Error((response && response.error) || "Could not download the file");
+  }
+}
+
 // Generic file download function
-function downloadFile(filename, content, mimeType = "text/markdown") {
+async function downloadFile(filename, content, mimeType = "text/markdown") {
+  if (detectBrowser() === "safari") {
+    const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
+    await downloadFileFromPage(filename, blob);
+    return;
+  }
+
   let a = null;
   let url = null;
 
@@ -1291,5 +1327,5 @@ function downloadFile(filename, content, mimeType = "text/markdown") {
 
 // Helper for markdown file downloads
 function downloadMarkdownFile(filename, content) {
-  downloadFile(`${filename}.md`, content, "text/markdown");
+  return downloadFile(`${filename}.md`, content, "text/markdown");
 }
